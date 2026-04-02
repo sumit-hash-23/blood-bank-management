@@ -1,0 +1,220 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  DONOR
+  HOSPITAL
+  ADMIN
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CANCELLED
+  COMPLETED
+}
+
+enum DonationStatus {
+  SUCCESS
+  REJECTED
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum StockMovementReason {
+  DONATION
+  REQUEST_APPROVAL
+  ADJUSTMENT
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         Role
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  donorProfile    DonorProfile?    @relation("DonorProfileOwner")
+  hospitalProfile HospitalProfile? @relation("HospitalProfileOwner")
+
+  donorAppointments Appointment[]   @relation("DonorAppointments")
+  donorDonations    Donation[]      @relation("DonorDonations")
+  hospitalRequests  BloodRequest[]  @relation("HospitalRequests")
+  decidedRequests   BloodRequest[]  @relation("DecidedByAdmin")
+  performedMoves    StockMovement[] @relation("PerformedByUser")
+
+  donorProfilesCreated    DonorProfile[]    @relation("DonorProfileCreatedBy")
+  donorProfilesUpdated    DonorProfile[]    @relation("DonorProfileUpdatedBy")
+  hospitalProfilesCreated HospitalProfile[] @relation("HospitalProfileCreatedBy")
+  hospitalProfilesUpdated HospitalProfile[] @relation("HospitalProfileUpdatedBy")
+  appointmentsCreated     Appointment[]     @relation("AppointmentCreatedBy")
+  appointmentsUpdated     Appointment[]     @relation("AppointmentUpdatedBy")
+  donationsCreated        Donation[]        @relation("DonationCreatedBy")
+  donationsUpdated        Donation[]        @relation("DonationUpdatedBy")
+  refreshTokens           RefreshToken[]
+}
+
+model DonorProfile {
+  userId     String     @id
+  name       String
+  phone      String
+  bloodGroup BloodGroup
+  dob        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdById String?
+  updatedById String?
+
+  user      User  @relation("DonorProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("DonorProfileCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("DonorProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model HospitalProfile {
+  userId       String  @id
+  hospitalName String
+  licenseId    String
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  state        String
+  postalCode   String
+  contactPhone String
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  updatedById String?
+
+  user      User  @relation("HospitalProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("HospitalProfileCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("HospitalProfileUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([licenseId])
+}
+
+model Appointment {
+  id                  String            @id @default(cuid())
+  donorUserId         String
+  appointmentDateTime DateTime
+  status              AppointmentStatus @default(SCHEDULED)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  updatedById String?
+
+  donor     User  @relation("DonorAppointments", fields: [donorUserId], references: [id], onDelete: Cascade, map: "fk_appointment_donorUserId")
+  createdBy User? @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, map: "fk_appointment_createdById")
+  updatedBy User? @relation("AppointmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, map: "fk_appointment_updatedById")
+
+  donation Donation? @relation("AppointmentDonation")
+
+  @@index([donorUserId, appointmentDateTime])
+}
+
+model Donation {
+  id            String  @id @default(cuid())
+  donorUserId   String
+  appointmentId String? @unique
+
+  bloodGroup BloodGroup
+  units      Int
+  donatedAt  DateTime       @default(now())
+  status     DonationStatus @default(SUCCESS)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  updatedById String?
+
+  donor       User         @relation("DonorDonations", fields: [donorUserId], references: [id], onDelete: Cascade, map: "fk_donation_donorUserId")
+  appointment Appointment? @relation("AppointmentDonation", fields: [appointmentId], references: [id], onDelete: SetNull, map: "fk_donation_appointmentId")
+
+  createdBy User? @relation("DonationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull, map: "fk_donation_createdById")
+  updatedBy User? @relation("DonationUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull, map: "fk_donation_updatedById")
+}
+
+model BloodStock {
+  bloodGroup     BloodGroup @id
+  availableUnits Int        @default(0)
+  updatedAt      DateTime   @updatedAt
+}
+
+model BloodRequest {
+  id             String        @id @default(cuid())
+  hospitalUserId String
+  bloodGroup     BloodGroup
+  unitsRequested Int
+  status         RequestStatus @default(PENDING)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  decidedAt   DateTime?
+  decidedById String?
+
+  hospital  User  @relation("HospitalRequests", fields: [hospitalUserId], references: [id], onDelete: Cascade)
+  decidedBy User? @relation("DecidedByAdmin", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([hospitalUserId, createdAt])
+  @@index([status])
+  @@map("bloodrequest")
+}
+
+model StockMovement {
+  id            String              @id @default(cuid())
+  bloodGroup    BloodGroup
+  unitsDelta    Int
+  reason        StockMovementReason
+  refType       String?
+  refId         String?
+  performedById String?
+  performedAt   DateTime            @default(now())
+
+  performedBy User? @relation("PerformedByUser", fields: [performedById], references: [id], onDelete: SetNull)
+
+  @@index([bloodGroup, performedAt])
+}
